@@ -5446,53 +5446,45 @@ public class MainWindow extends javax.swing.JFrame {
                 emptyList,
                 emptyList
         ));
-        // Check the [macscrambling] section for supported CAs
-        String[] caTypes = modesIni.getKeys("macscrambling");
-        if (caTypes.length == 0) {
-            // See if the [eurocrypt] section exists
-            int ec = modesIni.getKeys("eurocrypt").length;
-            String ecValue = "eurocrypt";
-            displayName = "EuroCrypt";
-            if (ec > 0) {
-                cmbScrambling2.addItem(new ComboBoxOption(ecValue, displayName));
-                scramblingInfoMac.put("eurocrypt", new ScramblingInfo(
-                    ecValue,
-                    displayName,
-                    null,
-                    20250000L,
-                    false,
-                    false,
-                    false,
-                    true,
-                    false,
-                    emptyList,
-                    addScramblingKeys(ecValue)  
-                ));
-            }
-        } else {
-            // Get each setting in [macscrambling]
-            // This will be used to find a corresponding CA section and the
-            // combobox display name
-            // This is currently unused may need to be revised in future
-            String c;
-            for (String ca : caTypes) {
-                c = modesIni.get("macscrambling", ca, "");
-                if (c.isBlank()) continue;
-                cmbScrambling2.addItem(new ComboBoxOption(ca, c));
-                scramblingInfoMac.put(ca, new ScramblingInfo(
-                        ca,
-                        c,
-                        null,
-                        20250000L,
-                        false,
-                        false,
-                        false,
-                        true,
-                        false,
-                        emptyList,
-                        addScramblingKeys(ca)
-                ));
-            }
+        // See if the [eurocrypt] section exists
+        String ecId = "eurocrypt";
+        displayName = "EuroCrypt";
+        int ecKeys = modesIni.getKeys(ecId).length;
+        if (ecKeys > 0) {
+            cmbScrambling2.addItem(new ComboBoxOption(ecId, displayName));
+            scramblingInfoMac.put(ecId, new ScramblingInfo(
+                ecId,
+                displayName,
+                null,
+                20250000L,
+                true,
+                false,
+                false,
+                true,
+                false,
+                emptyList,
+                addScramblingKeys(ecId)
+            ));
+        }
+        // See if the [eurocypher] section exists
+        String ecpId = "eurocypher";
+        displayName = "Eurocypher";
+        int ecpKeys = modesIni.getKeys(ecpId).length;
+        if (ecpKeys > 0) {
+            cmbScrambling2.addItem(new ComboBoxOption(ecpId, displayName));
+            scramblingInfoMac.put(ecpId, new ScramblingInfo(
+                ecpId,
+                displayName,
+                null,
+                20250000L,
+                true,
+                false,
+                false,
+                false,
+                false,
+                emptyList,
+                addScramblingKeys(ecpId)
+            ));
         }
     }
     
@@ -5566,10 +5558,13 @@ public class MainWindow extends javax.swing.JFrame {
                 si.id().equals("d14") ||
                 si.id().equals("luxcrypt") ||
                 key == null ||
-                key.equals("free");
+                (key.equals("free") && !si.id().equals("eurocypher"));
         btnScramblingOptions.setEnabled(!u);
         // Reset scrambling settings if unsupported on current CA or key
-        if (!btnScramblingOptions.isEnabled()) scramblingSettings = null;
+        if (!btnScramblingOptions.isEnabled() ||
+                (!si.videocryptFeatures() && !si.systerFeatures() && !si.eurocryptFeatures())) {
+            scramblingSettings = null;
+        }
     }
  
     private void enableScramblingKey1() {
