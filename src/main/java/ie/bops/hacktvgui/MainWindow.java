@@ -51,6 +51,7 @@ import java.awt.Desktop;
 import java.util.prefs.Preferences;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.Image;
 import java.awt.Taskbar;
 import java.awt.Toolkit;
@@ -2218,6 +2219,7 @@ public class MainWindow extends javax.swing.JFrame {
             }
         }
         pack();
+        setWindowPosition();
         return 0;
     }
     
@@ -7819,6 +7821,34 @@ public class MainWindow extends javax.swing.JFrame {
         running = false;
     }
     
+    private void setWindowPosition() {
+        // Get the current window position co-ordinates from preferences
+        int x = PREFS.getInt("posx", Integer.MIN_VALUE);
+        int y = PREFS.getInt("posy", Integer.MIN_VALUE);
+        // Stop if no value was found, no need to continue
+        if (x == Integer.MIN_VALUE || y == Integer.MIN_VALUE) return;
+        // Get current size
+        var size = getSize();
+        var ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        // Handling for multi-monitor setups, where the co-ordinates may be negative.
+        // Iterate over each monitor.
+        for (var sd : ge.getScreenDevices()) {
+            var bounds = sd.getDefaultConfiguration().getBounds();
+            // Check that the entire window fits on this screen.
+            if (bounds.contains(x, y, size.width, size.height)) {
+                setLocation(x, y);
+                return;
+            }
+        }
+    }
+    
+    private void saveWindowPosition() {
+        // Saves the current window position co-ordinates to preferences
+        var pos = getLocation();
+        PREFS.putInt("posx", pos.x);
+        PREFS.putInt("posy", pos.y);
+    }
+    
     private void cleanupBeforeExit() {
         // Check if a teletext download is in progress
         // If so, then abort
@@ -9056,6 +9086,7 @@ public class MainWindow extends javax.swing.JFrame {
     }//GEN-LAST:event_chkUpdateCheckActionPerformed
 
     private void formWindowClosing(java.awt.event.WindowEvent evt) {//GEN-FIRST:event_formWindowClosing
+        saveWindowPosition();
         cleanupBeforeExit();
     }//GEN-LAST:event_formWindowClosing
 
