@@ -2397,8 +2397,11 @@ public class MainWindow extends javax.swing.JFrame {
         standardLaf.addAll(addFlatLafThemes(flIj, "intellij-themes"));
         standardLaf.addAll(addFlatLafThemes(flIjm, "materialthemeuilite"));
         if (isMacOS) {
-            // Use FlatLafMac as default
-            defaultLaf = "com.formdev.flatlaf.themes.FlatMacLightLaf";
+            // Use FlatLaf Mac as default. If the system is in dark mode,
+            // use the dark variant of the theme.
+            defaultLaf = isMacDarkMode()
+                    ? "com.formdev.flatlaf.themes.FlatMacDarkLaf"
+                    : "com.formdev.flatlaf.themes.FlatMacLightLaf";
             defaultIndex = standardLaf.indexOf(new ComboBoxOption(defaultLaf, ""));
         } else if (!isWindows) {
             // Use FlatLaf as default
@@ -2418,6 +2421,34 @@ public class MainWindow extends javax.swing.JFrame {
             setFirstRunLaf(fr.value());
         }
         return standardLaf;
+    }
+    
+    private boolean isMacDarkMode() {
+        // There is no Java API to query the macOS system appearance, so ask
+        // the defaults system instead. AppleInterfaceStyle is set to "Dark"
+        // when dark mode is enabled, and does not exist in light mode.
+        try {
+            var pb = new ProcessBuilder("defaults", "read", "-g", "AppleInterfaceStyle");
+            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+            var p = pb.start();
+            String result;
+            if (!p.waitFor(2, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return false;
+            }
+            try (var br = new BufferedReader(new InputStreamReader(
+                    p.getInputStream(), StandardCharsets.UTF_8))) {
+                result = br.readLine();
+            }
+            return result != null && result.strip().equalsIgnoreCase("Dark");
+        }
+        catch (IOException ex) {
+            return false;
+        }
+        catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
     
     private boolean loadFlatLafINI() {
@@ -3124,17 +3155,11 @@ public class MainWindow extends javax.swing.JFrame {
         else {
             hackTVPath = PREFS.get("hacktvpath", null);
             if (hackTVPath == null) {
-                // Check if hacktv exists at /usr/bin/hacktv, which is the
-                // package manager's path. Otherwise use the default.
-                if (Files.exists(Path.of("/usr/bin/hacktv"))) {
-                    hackTVPath = "/usr/bin/hacktv";
-                }
-                else {
-                    hackTVPath = defaultHackTVPath;
-                }
+                // Search for hacktv in the usual locations, and in the
+                // directories listed in the PATH environment variable.
+                hackTVPath = findHackTVPath();
             }
         }
-        
         // Load the full path to a variable so we can use getParent on it and
         // get its parent directory path
         hackTVDirectory = new File(hackTVPath).getParent();
@@ -3143,6 +3168,35 @@ public class MainWindow extends javax.swing.JFrame {
         if (PREFS.getInt("uselocalmodesfile", 0) == 0) {
             chkLocalModes.setSelected(true);
         }
+    }
+    
+    private String findHackTVPath() {
+        // Build a list of the usual locations for the hacktv binary,
+        // in order of preference.
+        var locations = new ArrayList<String>();
+        // A copy of hacktv in the application's own directory
+        locations.add(jarDir.resolve("hacktv").toString());
+        // Homebrew on Apple Silicon
+        locations.add("/opt/homebrew/bin/hacktv");
+        // Homebrew on Intel macOS, and the usual source-build prefix
+        locations.add("/usr/local/bin/hacktv");
+        // Linux package managers
+        locations.add("/usr/bin/hacktv");
+        for (String location : locations) {
+            if ( Files.isRegularFile(Path.of(location)) &&
+                    Files.isExecutable(Path.of(location)) ) return location;
+        }
+        // Search the directories in the PATH environment variable
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            for (String dir : pathEnv.split(File.pathSeparator)) {
+                if (dir.isBlank()) continue;
+                var f = new File(dir, "hacktv");
+                if (f.isFile() && f.canExecute()) return f.getAbsolutePath();
+            }
+        }
+        // Nothing found, use the default
+        return defaultHackTVPath;
     }
     
     private void detectFork() {
