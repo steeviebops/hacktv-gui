@@ -3264,7 +3264,7 @@ public class MainWindow extends javax.swing.JFrame {
                 // We only need the first line
                 v = br.readLine();
             }
-            if ((v != null) && (!v.isBlank())) {
+            if (v != null && !v.isBlank() && !v.equals("hacktv -")) {
                 v = v.substring(v.indexOf(" ") + 1);
                 return v;
             }
