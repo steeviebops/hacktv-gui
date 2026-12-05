@@ -73,16 +73,50 @@ jobs:
       - name: Download Temurin JRE
         shell: pwsh
         run: |
-          $url = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/OpenJDK21U-jre_x64_windows_hotspot_21.0.9_10.zip"
-          $zip = "$env:RUNNER_TEMP\temurin-jre.zip"
+          $ErrorActionPreference = 'Stop'
+
+          $apiUrl = "https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse"
+
+          Write-Host "Checking for latest Temurin 21 JRE..."
+
+          $release = Invoke-RestMethod -Uri $apiUrl
+          $package = $release[0].binary.package
+
+          if (-not $package.link -or -not $package.name -or -not $package.checksum) {
+              throw "Unable to retrieve valid Temurin JRE package information."
+          }
+
+          $zip = Join-Path $env:RUNNER_TEMP $package.name
+          $extract = Join-Path $env:RUNNER_TEMP "temurin-jre"
           $destination = "target\jre"
-          $extract = "$env:RUNNER_TEMP\temurin-jre"
-          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+
+          Write-Host "Downloading $($package.name)..."
+          Invoke-WebRequest -Uri $package.link -OutFile $zip
+
+          Write-Host "Verifying SHA-256 checksum..."
+          $actualHash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash
+
+          if ($actualHash -ne $package.checksum) {
+              throw "Temurin JRE checksum verification failed!"
+          }
+
+          Write-Host "Checksum verified successfully."
+
           New-Item -ItemType Directory -Force -Path $extract | Out-Null
-          Invoke-WebRequest -Uri $url -OutFile $zip
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+
           Expand-Archive -Path $zip -DestinationPath $extract
+
           $jreRoot = Get-ChildItem $extract -Directory | Select-Object -First 1
-          Copy-Item "$($jreRoot.FullName)\*" $destination -Recurse
+
+          if (-not $jreRoot -or -not (Test-Path "$($jreRoot.FullName)\bin\java.exe")) {
+              throw "Extracted JRE does not contain bin\java.exe."
+          }
+
+          Copy-Item "$($jreRoot.FullName)\*" $destination -Recurse -Force
+
+          Write-Host "Temurin JRE installed successfully."
+          Write-Host "Included version: $($package.name)"
 
       - name: Select launcher
         shell: pwsh
