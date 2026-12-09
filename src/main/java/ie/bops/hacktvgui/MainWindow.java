@@ -6884,7 +6884,7 @@ public class MainWindow extends javax.swing.JFrame {
         final int defaultValue = 1;
         // Only run on satellite modes
         var band = cmbBand.getSelectedItem();
-        if (band != null && band.equals(SATELLITE_BAND)) return defaultValue;
+        if (band == null || !band.equals(SATELLITE_BAND)) return defaultValue;
         // Get harmonic setting
         int h = PREFS.getInt("harmonic", defaultValue);
         if (h >= 1 && h <= 4) return h;
