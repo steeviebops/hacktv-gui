@@ -4248,15 +4248,11 @@ public class MainWindow extends javax.swing.JFrame {
             if (mode.modulation() == FM) {
                 // Save the IF to the frequency field for backwards compatibility
                 // The Ku frequency will be retrieved from the band plan if it exists
-                long f = calculateFrequency(frequency, false);
-                if (f == ((Long.MIN_VALUE + 256))) {
-                    return;
-                }
-                else {
-                    newHtv.setLong("hacktv", "frequency", f);
-                    // This setting is not yet used for anything, but we may need it in future
-                    newHtv.set("hacktv-gui3", "satellite", "1");
-                }
+                Long f = calculateFrequency(frequency, false);
+                if (f == null) return;
+                newHtv.setLong("hacktv", "frequency", f);
+                // This setting is not yet used for anything, but we may need it in future
+                newHtv.set("hacktv-gui3", "satellite", "1");
             }
             else {
                 if (!bb) newHtv.setLong("hacktv", "frequency", frequency);
@@ -6785,27 +6781,24 @@ public class MainWindow extends javax.swing.JFrame {
         return al;
     }
     
-    private long calculateFrequency(long inputFreq, boolean silent) {
+    private Long calculateFrequency(long inputFreq, boolean silent) {
         // Calculates the intermediate frequency (IF) or harmonic frequency to
         // be sent to hacktv, based on the specified LNB local oscillator or 
         // harmonic settings.
-        var mode = (ModeInfo) cmbMode.getSelectedItem();
-        var band = cmbBand.getSelectedItem();
-        if (mode.modulation() != FM) return inputFreq;
-        // This is the value we'll return if an error is found
-        long errValue = Long.MIN_VALUE + 256;
+        if (!useSatelliteSettings()) return inputFreq;
+        long lo = getLO(false);
+        int harmonic = getHarmonic();
+        long outputFreq;
         int lnbType = PREFS.getInt("rxdevice", 0);
-        long f;
         switch (lnbType) {
             case 1 -> // Reception from a Ku band LNB
                 // Divide Ku frequency by the chosen harmonic
-                f = inputFreq / getHarmonic();
+                outputFreq = inputFreq / harmonic;
             case 2 -> {
                 // Reception from a standard Ku band LNB using a BSB receiver
                 // Recalculate the transmission frequency based on the IF
                 long bsbLO = 10_769_180_000L; // Standard LO of BSB Squarials/LNBs
-                long vlo = (long) (PREFS.getDouble("localoscillator", DEFAULT_LO) * 1_000_000_000);
-                f = (inputFreq - bsbLO + vlo) / getHarmonic();
+                outputFreq = (inputFreq - bsbLO + getLO(true)) / harmonic;
             }
             case 3 -> {
                 /* Saorsat Ka band LNB mode
@@ -6821,18 +6814,14 @@ public class MainWindow extends javax.swing.JFrame {
                 https://www.inverto.tv/lnb/130/twin-ka-circular-dual-polarity-lnb23mm-197-202ghz-lo212o-ghz
                 */
                 long kaLO = 21_200_000_000L;
-                f = (-inputFreq + kaLO + getLO()) / getHarmonic();
+                outputFreq = (-inputFreq + kaLO + lo) / harmonic;
             }
             default -> {
                 // Direct reception from the HackRF, no LNB
-                f = (inputFreq - getLO()) / getHarmonic();
-                // Is this the first harmonic?
-                boolean firstHarmonic = getHarmonic() == 1;
-                // Is "apply LO to custom frequencies" enabled?
-                boolean applyLO = PREFS.getInt("applyloforcustomfreq", 0) == 1;
-                // Is the frequency not between 950 and 2150 MHz
-                boolean outOfRange = f < 950_000_000L || f > 2_150_000_000L;
-                if (!silent && firstHarmonic && (!band.equals(CUSTOM_FREQUENCY) || applyLO) && outOfRange) {
+                outputFreq = (inputFreq - lo) / harmonic;
+                // Is the frequency not between 950 and 2150 MHz?
+                boolean outOfRange = outputFreq < 950_000_000L || outputFreq > 2_150_000_000L;
+                if (!silent && harmonic == 1 && outOfRange) {
                     int q = JOptionPane.showConfirmDialog(null,
                             """
                             This frequency may be outside of your receiver's tuning range.
@@ -6841,65 +6830,65 @@ public class MainWindow extends javax.swing.JFrame {
                             JOptionPane.YES_NO_OPTION,
                             JOptionPane.WARNING_MESSAGE
                     );
-                    if (q == JOptionPane.NO_OPTION) return errValue;
+                    if (q == JOptionPane.NO_OPTION) return null;
                 }
             }
         }
-        if (f > 7_250_000_000L || f < 1_000_000) {
-            System.err.println("Frequency of first harmonic (" + f + ") is invalid.");
+        if (outputFreq > 7_250_000_000L || outputFreq < 1_000_000) {
+            System.err.println("Frequency of first harmonic (" + outputFreq + ") is invalid.");
             if (!silent) messageBox("""
                                     The current configuration is not supported by the HackRF device.
                                     Please try a different frequency.""",
                     JOptionPane.WARNING_MESSAGE
             );
-            return errValue;
+            return null;
         }
-        return f;
+        return outputFreq;
     }
     
-    private long getLO() {
+    private long getLO(boolean ignoreBandPlanLO) {
         // Returns the local oscillator frequency to be used in calculating
         // the IF or harmonic frequency. Only run on satellite modes.
-        var mode = (ModeInfo) cmbMode.getSelectedItem();
-        var band = cmbBand.getSelectedItem();
-        if (mode.modulation() != FM) return 0;
-        // If "Apply these settings to custom frequencies" is disabled, and
-        // the Custom radio button is selected, return zero.
-        if ( PREFS.getInt("applyloforcustomfreq", 0) == 0 &&
-                band.equals(CUSTOM_FREQUENCY) ) return 0;
-        // Check first if there's a hardcoded LO in the band plan.
-        // This will override any user-defined LO.
-        if (cmbRegion.getItemCount() > 0) {
+        if (!useSatelliteSettings()) return 0;
+        // Check for a hardcoded LO in the band plan
+        if (!ignoreBandPlanLO && cmbRegion.getItemCount() > 0) {
             var bp = (BandPlan) cmbRegion.getSelectedItem();
             Long lo = bpIni.getLong(bp.id(), "lo");
             if (lo != null) return lo;
         }
-        // Import from preferences
-        Double plo = PREFS.getDouble("localoscillator", DEFAULT_LO);
-        // Convert imported LO from GHz to Hz.
-        return (long) (plo * 1000000000);
+        // Otherwise use the user-defined LO
+        return (long) (PREFS.getDouble("localoscillator", DEFAULT_LO)
+                * 1_000_000_000L);
     }
     
     private int getHarmonic() {
-        final int defaultValue = 1;
-        // Only run on satellite modes
-        var band = cmbBand.getSelectedItem();
-        if (band == null || !band.equals(SATELLITE_BAND)) return defaultValue;
-        // Get harmonic setting
-        int h = PREFS.getInt("harmonic", defaultValue);
-        if (h >= 1 && h <= 4) return h;
-        return defaultValue;
+        if (!useSatelliteSettings()) return 1;
+        int h = PREFS.getInt("harmonic", 1);
+        return (h >= 1 && h <= 4) ? h : 1;
     }
     
+    private boolean useSatelliteSettings() {
+        // Specifies the criteria necessary for the mode to be treated as a
+        // satellite mode. This is used to determine if local oscillator and
+        // harmonic calculations should be applied.
+        var mode = (ModeInfo) cmbMode.getSelectedItem();
+        var band = cmbBand.getSelectedItem();
+        if (band == null) return false;
+        if (mode.modulation() != FM) return false;
+        if (band.equals(SATELLITE_BAND)) return true;
+        boolean applyLO = PREFS.getInt("applyloforcustomfreq", 0) == 1;
+        // The lower limit is set to 10.45 GHz because some receivers, such as
+        // the Amstrad SRD2000 can go down that low, using a 700 MHz IF.
+        boolean kuFrequencyRange = frequency >= 10_450_000_000L && frequency <= 12_750_000_000L;
+        return applyLO && kuFrequencyRange;
+    }
+        
     private boolean checkCustomFrequency(){
         var band = (String) cmbBand.getSelectedItem();
         if (band == null || !band.equals(CUSTOM_FREQUENCY)) return true;
         var mode = (ModeInfo) cmbMode.getSelectedItem();
         boolean sat = (mode != null && mode.modulation() == FM);
-        boolean applyLO = false;
-        if (sat && PREFS.get("applyloforcustomfreq", "0").equals("1")) {
-            applyLO = true;
-        }
+        boolean applyLO = sat && PREFS.get("applyloforcustomfreq", "0").equals("1");
         BigDecimal customFreq;
         var multiplier = new BigDecimal(1000000);
         String invalidInput = "Please specify a frequency between 1 MHz and 7250 MHz.";
@@ -6910,20 +6899,29 @@ public class MainWindow extends javax.swing.JFrame {
                          settings" on the GUI Settings tab.""";
         if (Shared.isNumeric(txtFrequency.getText().trim())){
             customFreq = new BigDecimal(txtFrequency.getText().trim());
-            if (!applyLO && (customFreq.longValue() < 1 || customFreq.longValue() > 7250)) {
-                if (sat) {
-                    messageBox(invalidInput + satHint, JOptionPane.WARNING_MESSAGE);
-                } else {
+            boolean hackRfRange = customFreq.compareTo(BigDecimal.ONE) >= 0 && 
+                    customFreq.compareTo(new BigDecimal("7250")) <= 0;
+            boolean kuRange = customFreq.compareTo(new BigDecimal("10450")) >= 0 &&
+                    customFreq.compareTo(new BigDecimal("12750")) <= 0;
+            if (!hackRfRange) {
+                if (!sat) {
                     messageBox(invalidInput, JOptionPane.WARNING_MESSAGE);
+                    return false;
                 }
-                return false;
-            } else {
-                // Multiply the big decimal by 1,000,000 to get the frequency in Hz.
-                // Then set the Frequency variable to the long value of the BigDecimal.
-                customFreq = customFreq.multiply(multiplier);
-                frequency = customFreq.longValue();
-                return true;
+                if (kuRange && !applyLO) {
+                    messageBox(invalidInput + satHint, JOptionPane.WARNING_MESSAGE);
+                    return false;
+                } else if (!kuRange) {
+                    messageBox("Please specify a frequency between 1 MHz and 7250 MHz, " +
+                             "or from 10450 MHz to 12750 MHz", JOptionPane.WARNING_MESSAGE);
+                    return false;
+                }
             }
+            // Multiply the big decimal by 1,000,000 to get the frequency in Hz.
+            // Then set the Frequency variable to the long value of the BigDecimal.
+            customFreq = customFreq.multiply(multiplier);
+            frequency = customFreq.longValue();
+            return true;
         } else {
             messageBox(invalidInput, JOptionPane.WARNING_MESSAGE);
             return false;  
@@ -7235,7 +7233,7 @@ public class MainWindow extends javax.swing.JFrame {
         return "";
     }
     
-    private boolean applyTemplate(String mode, ColourMode colour, String regionLookup, Channel channel) {
+    private boolean applyTemplate(String mode, ColourMode colour, String regionLookup, Channel channel, long defaultDeviation) {
         if (mode == null || colour == null || regionLookup == null || channel == null) return false;
         Stream<ModeInfo> stream = modes.stream().filter(m -> m.modeId().equals(mode));
         var streamQuery = stream.findFirst();
@@ -7277,19 +7275,25 @@ public class MainWindow extends javax.swing.JFrame {
         switch (PREFS.get("harmonic", "1")) {
             case "1":
             default:
-            txtFMDev.setText("11");
-            break;
+                // HackRF can't go above circa 14 MHz, so limit it to 14.
+                txtFMDev.setText(defaultDeviation > 14000000L ? "14" : formatDeviation(defaultDeviation));
+                break;
             case "2":
-            txtFMDev.setText("8");
-            break;
+                txtFMDev.setText(formatDeviation(defaultDeviation / 2));
+                break;
             case "3":
-            txtFMDev.setText("6");
-            break;
+                txtFMDev.setText(formatDeviation(defaultDeviation / 3));
+                break;
             case "4":
-            txtFMDev.setText("4");
-            break;
+                txtFMDev.setText(formatDeviation(defaultDeviation / 4));
+                break;
         }
         return true;
+    }
+    
+    private String formatDeviation(long input) {
+        double d = (double) input / 1000000;
+        return String.valueOf(d).replace(".0", "");
     }
     
     private void populateArguments(String ytdl) {
@@ -7316,15 +7320,10 @@ public class MainWindow extends javax.swing.JFrame {
         boolean bb = mode.modulation() == UNMODULATED;
         if ((od.value().equals("hackrf") && (!bb)) || od.value().equals("soapysdr")) {
             if (!checkCustomFrequency()) return;
-            long f = calculateFrequency(frequency, false);
-            if (f == ((Long.MIN_VALUE + 256))) {
-                return;
-            }
-            else {
-                allArgs.add("-f");
-                allArgs.add(Long.toString(f));
-            }
-            
+            Long f = calculateFrequency(frequency, false);
+            if (f == null) return;
+            allArgs.add("-f");
+            allArgs.add(Long.toString(f));
         }
         // Add subtitles here, we need to make sure that subtitles is not the 
         // last parameter if no index is specified. Otherwise hacktv reports 
@@ -8064,7 +8063,7 @@ public class MainWindow extends javax.swing.JFrame {
         String chid = null;
         Channel channel = new Channel(txp, freq, chid);
 
-        if (!applyTemplate(mode, colour, regionLookup, channel)) return;
+        if (!applyTemplate(mode, colour, regionLookup, channel, 16000000L)) return;
         
         var df5 = new DecimalFormat("0.00000");
         String s = df5.format((double) freq / 1000000000);
@@ -8093,7 +8092,7 @@ public class MainWindow extends javax.swing.JFrame {
         String chid = "70B2";
         var channel = new Channel(txp, freq, chid);
         
-        if (!applyTemplate(mode, colour, regionLookup, channel)) return;
+        if (!applyTemplate(mode, colour, regionLookup, channel, 13500000L)) return;
         
         messageBox("Template values have been loaded. Tune your receiver to the Galaxy "
             + "channel, or change this in the channel dropdown box on the Output tab.", JOptionPane.INFORMATION_MESSAGE);
