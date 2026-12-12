@@ -841,7 +841,7 @@
                     </Component>
                     <Component class="javax.swing.JCheckBox" name="chkFMDev">
                       <Properties>
-                        <Property name="text" type="java.lang.String" value="FM deviation (MHz)"/>
+                        <Property name="text" type="java.lang.String" value="FM deviation (MHz/V)"/>
                       </Properties>
                       <Events>
                         <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="chkFMDevActionPerformed"/>

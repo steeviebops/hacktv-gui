@@ -933,7 +933,7 @@ public class MainWindow extends javax.swing.JFrame {
         gridBagConstraints.insets = new java.awt.Insets(4, 4, 4, 4);
         advModePanel.add(txtFMDev, gridBagConstraints);
 
-        chkFMDev.setText("FM deviation (MHz)");
+        chkFMDev.setText("FM deviation (MHz/V)");
         chkFMDev.addActionListener(this::chkFMDevActionPerformed);
         gridBagConstraints = new java.awt.GridBagConstraints();
         gridBagConstraints.gridx = 0;
