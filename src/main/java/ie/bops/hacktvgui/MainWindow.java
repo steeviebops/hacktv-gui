@@ -8165,7 +8165,7 @@ public class MainWindow extends javax.swing.JFrame {
         } else {
             caKey = c2.value();
         }
-        if (c1 == null || c2 == null || c3 == null) return;
+        if (c1 == null || c2 == null) return;
         ScramblingInfo ca;
         if (m.colourMode() != MAC) {
             ca = getScramblingInfo(m, c1.value());
