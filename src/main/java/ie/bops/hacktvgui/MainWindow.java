@@ -8158,7 +8158,14 @@ public class MainWindow extends javax.swing.JFrame {
         var m = (ModeInfo) cmbMode.getSelectedItem();
         var c1 = (ComboBoxOption) cmbScrambling1.getSelectedItem();
         var c2 = (ComboBoxOption) cmbScrambling2.getSelectedItem();
-        if (c1 == null || c2 == null) return;
+        var c3 = (ComboBoxOption) cmbScrambling3.getSelectedItem();
+        String caKey;
+        if (m.colourMode() == ColourMode.MAC) {
+            caKey = c3.value();
+        } else {
+            caKey = c2.value();
+        }
+        if (c1 == null || c2 == null || c3 == null) return;
         ScramblingInfo ca;
         if (m.colourMode() != MAC) {
             ca = getScramblingInfo(m, c1.value());
@@ -8166,7 +8173,7 @@ public class MainWindow extends javax.swing.JFrame {
             ca = getScramblingInfo(m, c2.value());
         }
         var sd = new ScramblingSettingsDialogue(this, true, scramblingSettings);
-        sd.postInit(ca, c2.value());
+        sd.postInit(ca, caKey);
         sd.setLocationRelativeTo(this);
         sd.setVisible(true);
         var settings = sd.getSettings();
